@@ -47,7 +47,8 @@ allow_attributes_without_reason = "deny"
 overflow-checks = true
 lto = "fat"
 codegen-units = 1
-strip = "symbols"
+# Garde les noms de fonctions pour que les backtraces de prod restent lisibles.
+strip = "debuginfo"
 
 [profile.dev]
 debug = false
