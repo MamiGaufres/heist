@@ -28,20 +28,32 @@ async fn migrate(owner: PgConnectOptions, service_role: &RoleName) -> Result<(),
             .await
             .map_err(|_| Error::ConnectTimeout)??;
 
+    // Avant les migrations : si le rôle qui migre ne possède pas la base, l'étape échoue
+    // sans avoir rien changé.
+    let mut transaction = connection.begin().await?;
+    lock_grants(&mut transaction).await?;
+    grants::restrict_public_access(&mut transaction, service_role).await?;
+    transaction.commit().await?;
+
     sqlx::migrate!().run(&mut connection).await?;
     tracing::info!("migrations applied");
 
     let mut transaction = connection.begin().await?;
-    // Le verrou de sqlx est relâché à la fin des migrations : sans celui-ci, deux étapes
-    // simultanées entremêleraient leurs REVOKE et GRANT.
-    sqlx::query("SELECT pg_advisory_xact_lock($1)")
-        .bind(GRANTS_LOCK_KEY)
-        .execute(&mut *transaction)
-        .await?;
+    lock_grants(&mut transaction).await?;
     grants::apply(&mut transaction, service_role, grants::SERVICE_PRIVILEGES).await?;
     transaction.commit().await?;
     tracing::info!(role = service_role.as_str(), "service privileges applied");
 
     connection.close().await?;
+    Ok(())
+}
+
+// Le verrou de sqlx ne couvre que les migrations : sans celui-ci, deux étapes simultanées
+// entremêleraient leurs REVOKE et GRANT.
+async fn lock_grants(transaction: &mut PgConnection) -> Result<(), Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(GRANTS_LOCK_KEY)
+        .execute(transaction)
+        .await?;
     Ok(())
 }

@@ -65,6 +65,53 @@ impl RoleName {
     }
 }
 
+pub(crate) async fn restrict_public_access(
+    connection: &mut PgConnection,
+    role: &RoleName,
+) -> Result<(), Error> {
+    sqlx::raw_sql(AssertSqlSafe(public_access_statement(role)))
+        .execute(&mut *connection)
+        .await?;
+    Ok(())
+}
+
+// Sans être propriétaire de la base, REVOKE et GRANT n'émettent qu'un avertissement. Un DROP refusé
+// porte le propriétaire ou les objets dans son DETAIL, que l'erreur affichée par sqlx omet.
+fn public_access_statement(role: &RoleName) -> String {
+    let role = role.as_str();
+    format!(
+        r#"DO $$
+DECLARE
+    public_namespace oid;
+    public_owner oid;
+    public_objects text;
+BEGIN
+IF NOT pg_has_role((SELECT datdba FROM pg_database WHERE datname = current_database()), 'USAGE') THEN
+    RAISE EXCEPTION 'the migrating role must own database %', current_database();
+END IF;
+SELECT oid, nspowner INTO public_namespace, public_owner FROM pg_namespace WHERE nspname = 'public';
+IF FOUND THEN
+    IF NOT pg_has_role(public_owner, 'USAGE') THEN
+        RAISE EXCEPTION 'schema public belongs to %: run ALTER SCHEMA public OWNER TO pg_database_owner',
+            public_owner::regrole;
+    END IF;
+    SELECT string_agg(pg_describe_object(classid, objid, objsubid), ', ' ORDER BY objid)
+    INTO public_objects
+    FROM pg_depend
+    WHERE refclassid = 'pg_namespace'::regclass
+        AND refobjid = public_namespace
+        AND deptype = 'n';
+    IF public_objects IS NOT NULL THEN
+        RAISE EXCEPTION 'schema public must be empty to be dropped, it holds: %', public_objects;
+    END IF;
+    DROP SCHEMA public;
+END IF;
+EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database());
+EXECUTE format('GRANT CONNECT ON DATABASE %I TO "{role}"', current_database());
+END $$"#
+    )
+}
+
 pub(crate) async fn apply(
     connection: &mut PgConnection,
     role: &RoleName,
