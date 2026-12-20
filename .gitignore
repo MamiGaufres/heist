@@ -1,0 +1,13 @@
+# Secrets locaux, dans tout le dépôt : seuls les modèles .env.example se commitent.
+.env
+.env.*
+!.env.example
+
+# Rust
+/api/target/
+
+# Réglages personnels de Claude Code
+.claude/settings.local.json
+
+# macOS
+.DS_Store
