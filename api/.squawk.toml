@@ -1,0 +1,8 @@
+assume_in_transaction = true
+included_rules = ["require-table-schema"]
+excluded_rules = [
+    # Pas de statement_timeout : une migration longue doit pouvoir finir.
+    "require-statement-timeout",
+    # Exigerait IF NOT EXISTS sur CREATE INDEX CONCURRENTLY, qui masquerait un index INVALID.
+    "prefer-robust-stmts",
+]

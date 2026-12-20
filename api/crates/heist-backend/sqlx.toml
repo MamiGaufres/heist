@@ -1,0 +1,7 @@
+[migrate]
+create-schemas = ["heist"]
+table-name = "heist._sqlx_migrations"
+
+[migrate.defaults]
+migration-type = "simple"
+migration-versioning = "timestamp"
