@@ -4,6 +4,23 @@ services:
   postgres:
     image: postgres:19-alpine
     restart: unless-stopped
+    stop_grace_period: 1m
+    command:
+      - postgres
+      - -c
+      - idle_in_transaction_session_timeout=60s
+      - -c
+      - jit=off
+    user: postgres
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:mode=1777,uid=70,gid=70,size=64m
+      - /var/run/postgresql:mode=3777,uid=70,gid=70,size=1m
+    shm_size: 256mb
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?à définir dans db/.env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?à définir dans db/.env}
